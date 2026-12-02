@@ -127,6 +127,10 @@ shared. You can train your own the same way, on your Mac:
 - **`murmur-cli import-wispr`** brings in your Wispr Flow history and dictionary, if you used it.
 - **`train/train.sh`** fine-tunes a cleanup model with LoRA. Results land in
   `Application Support/Murmur/models/` and appear as `tuned-NAME` cleaners.
+- **`train/label_corpus.py`** has Claude write targets for Murmur's own kept dictations (text only, through
+  the Claude Code CLI, never the eval sets), so a model learns the recognizer it runs behind;
+  `CORPUS=corpus-labels.jsonl train/train.sh` adds them. `murmur-cli hard-check --in FILE` shows how
+  many targets the app itself would refuse to paste.
 
 [docs/bench.md](docs/bench.md) has the measurements behind every default, and `docs/` has the research.
 

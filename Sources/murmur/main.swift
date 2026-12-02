@@ -14,11 +14,12 @@ let usage = """
                                                   what the app would paste: recognize (a file), then clean;
                                                   recognizer and cleaner default to your settings
       murmur bench-asr --stacks A,B [--set wispr] [--limit N] [--max-seconds 30] [--whole] [--reuse] [--test-only]
-      murmur bench-cleanup --cleaners A,B [--asr wispr|STACK] [--limit N] [--reuse] [--show]
+      murmur bench-cleanup --cleaners A,B [--asr wispr|STACK] [--limit N] [--reuse] [--show] [--chunk-words 40] [--tag T]
       murmur judge --cleaner C [--asr wispr|STACK] [--limit N] [--model sonnet] [--show]
       murmur import-corpus                        Murmur's kept dictations -> eval set "murmur" with its live outputs
       murmur export-prompts --set S --asr STACK --out FILE [--all]   the tuned cleaner's prompts for a set (train/gpu)
       murmur import-cleanups --set S --asr STACK --name NAME --in FILE   outside cleanups as a cleaner's bench results
+      murmur hard-check --in FILE [--ids]         the app's hard checks over {raw, output} rows (training targets)
       murmur shadow-pair                          pair shadow captures with Wispr's history (eval set "shadow")
       murmur consensus --stacks A,B,C [--voters wispr,A,C] [--set wispr]  each system (and Wispr) vs the consensus of the others
       murmur bench --stacks asr:cleaner[,asr:cleaner]   the full table per stack (reuses saved results)
@@ -240,9 +241,14 @@ func main() async throws {
         }
         var all: [(String, [CleanupRow])] = []
         for c in (args.options["cleaners"] ?? "none").split(separator: ",").map(String.init) {
-            var rows = args.flags.contains("reuse") ? BenchCleanup.load(set: set, cleaner: c, asr: asr) : [:]
+            let chunk = args.int("chunk-words") ?? 0
+            let saved = BenchCleanup.savedName(asr: asr, chunkWords: chunk, tag: args.options["tag"])
+            var rows = args.flags.contains("reuse") ? BenchCleanup.load(set: set, cleaner: c, asr: saved) : [:]
             let missing = items.filter { rows[$0.id] == nil }
-            if !missing.isEmpty { for r in try await BenchCleanup.run(cleanerName: c, asr: asr, set: set, items: missing) { rows[r.id] = r } }
+            if !missing.isEmpty {
+                for r in try await BenchCleanup.run(cleanerName: c, asr: asr, set: set, items: missing, chunkWords: chunk,
+                                                     tag: args.options["tag"]) { rows[r.id] = r }
+            }
             all.append((c, items.compactMap { rows[$0.id] }))
         }
         BenchCleanup.printTable(all, asr: asr)
@@ -354,6 +360,42 @@ func main() async throws {
                 chunkRows += 1
             }
         }
+        // Murmur's own kept dictations labeled by train/label_corpus.py: built as the app builds the
+        // request (style, app, text before the cursor; later chunks without it). Held-out items are
+        // skipped again here, and a target the app's hard checks would refuse is never taught.
+        var corpusRows = 0, corpusRefused = 0
+        if let f = args.options["corpus-labels"] {
+            guard let d = try? String(contentsOf: MurmurPaths.support.appendingPathComponent("train/\(f)"), encoding: .utf8) else {
+                throw CLIError("no corpus labels train/\(f)")
+            }
+            var held = Set<String>()
+            for s in ["murmur", "long", "scripted"] { for i in (try? EvalSet.load(s))?.items ?? [] { held.insert(i.id.uppercased()) } }
+            held.formUnion(eval.map { $0.uppercased() })
+            let weight = args.int("corpus-weight") ?? 1
+            for l in d.split(separator: "\n") {
+                guard let o = try? JSONSerialization.jsonObject(with: Data(l.utf8)) as? [String: Any], let id = o["id"] as? String,
+                      !held.contains(id.uppercased()), let raw = o["raw"] as? String, let out = o["output"] as? String else { continue }
+                let app = o["app"] as? String
+                let style = (o["style"] as? String).flatMap(AppStyle.init(rawValue:)) ?? AppStyle.resolve(bundleID: app)
+                let base = CleanupRequest(raw: raw, style: style, appName: BenchCleanup.appName(app), textBefore: o["before"] as? String ?? "")
+                var cases = [(base, out)]
+                for (i, c) in ((o["chunks"] as? [[String: String]]) ?? []).enumerated() {
+                    guard let r = c["raw"], let t = c["output"] else { continue }
+                    var req = base
+                    req.raw = r
+                    if i > 0 { req.textBefore = "" }
+                    cases.append((req, t))
+                }
+                for (req, target) in cases {
+                    let t = target.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if CleanupPipeline.rejection(raw: req.raw, output: t) != nil { corpusRefused += 1; continue }
+                    let row: [String: Any] = ["messages": [["role": "system", "content": system], ["role": "user", "content": CleanupPrompt.user(req)],
+                                                           ["role": "assistant", "content": t]]]
+                    rows += Array(repeating: row, count: weight)
+                    corpusRows += 1
+                }
+            }
+        }
         if let synth = args.options["synthetic"] {
             let weight = args.int("synthetic-weight") ?? 1
             for line in try String(contentsOfFile: synth, encoding: .utf8).split(separator: "\n") {
@@ -368,7 +410,7 @@ func main() async throws {
         }
         var g = SystemRandomNumberGenerator()
         rows.shuffle(using: &g)
-        let dir = MurmurPaths.support.appendingPathComponent("train/data")
+        let dir = MurmurPaths.support.appendingPathComponent("train/" + (args.options["data-dir"] ?? "data"))
         try MurmurPaths.ensurePrivate(dir)
         let nValid = max(20, rows.count / 20)
         for (name, part) in [("valid", rows.prefix(nValid)), ("train", rows.dropFirst(nValid))] {
@@ -376,7 +418,7 @@ func main() async throws {
             for r in part { d.append(try JSONSerialization.data(withJSONObject: r, options: [.withoutEscapingSlashes])); d.append(0x0A) }
             try d.write(to: dir.appendingPathComponent("\(name).jsonl"), options: .atomic)
         }
-        print("training data: \(rows.count - nValid) train, \(nValid) valid (\(skipped) skipped, \(relabeled) relabeled, \(chunkRows) chunk cases, \(eval.count) eval items excluded) in \(dir.path)")
+        print("training data: \(rows.count - nValid) train, \(nValid) valid (\(skipped) skipped, \(relabeled) relabeled, \(chunkRows) chunk cases, \(corpusRows) corpus cases, \(corpusRefused) corpus targets refused by the hard checks, \(eval.count) eval items excluded) in \(dir.path)")
 
     case "bench":
         // STACKS: "asr:cleaner,asr:cleaner"
@@ -539,16 +581,46 @@ func main() async throws {
         let asr = args.options["asr"] ?? "parakeet-unified"
         guard let name = args.options["name"], let inPath = args.options["in"] else { throw CLIError("import-cleanups needs --name and --in") }
         let raws = BenchCleanup.rawInputs(set: set, items: set.items, asr: asr)
+        let terms = DictionaryFile.load().0.biasingTerms
         var rows: [CleanupRow] = []
         for l in try String(contentsOfFile: inPath, encoding: .utf8).split(separator: "\n") {
             guard let o = try? JSONSerialization.jsonObject(with: Data(l.utf8)) as? [String: Any], let id = o["id"] as? String,
                   let msgs = o["messages"] as? [[String: String]], let out = msgs.last?["content"], let raw = raws[id] else { continue }
-            rows.append(CleanupRow(id: id, cleaner: name, asr: asr, raw: raw, output: out, usedModel: true, fellBack: nil,
+            // The hard checks the app applies before pasting, so outside cleaners count their fallbacks too.
+            let text = out.trimmingCharacters(in: .whitespacesAndNewlines)
+            rows.append(CleanupRow(id: id, cleaner: name, asr: asr, raw: raw, output: out, usedModel: true,
+                                   fellBack: CleanupPipeline.rejection(raw: raw, output: text),
                                    rejected: nil, ttftMs: 0, totalMs: 0, promptTokens: nil, prefilledTokens: nil, outputTokens: nil,
-                                   modelCalls: nil, acceptedDraft: nil, failures: []))
+                                   modelCalls: nil, acceptedDraft: nil,
+                                   failures: HardChecks.run(raw: raw, output: text, dictionaryTerms: terms).map(\.description)))
         }
         try Ceiling.save(rows, BenchCleanup.resultsURL(set: set, cleaner: name, asr: asr))
-        print("import-cleanups: \(rows.count) cleanups as \(name) on \(asr) for \(set.name)")
+        print("import-cleanups: \(rows.count) cleanups as \(name) on \(asr) for \(set.name); would fall back "
+              + "\(rows.filter { $0.fellBack != nil }.count)")
+
+    case "hard-check":
+        // The app's hard checks over a file of {raw, output} rows (and their "chunks"), such as
+        // training targets: how many would the app refuse to paste.
+        guard let inPath = args.options["in"] else { throw CLIError("hard-check needs --in FILE") }
+        let terms = DictionaryFile.load().0.biasingTerms
+        var n = 0, refused: [String] = [], kinds: [String: Int] = [:]
+        for l in try String(contentsOfFile: inPath, encoding: .utf8).split(separator: "\n") {
+            guard let o = try? JSONSerialization.jsonObject(with: Data(l.utf8)) as? [String: Any] else { continue }
+            let id = o["id"] as? String ?? "?"
+            var pairs: [(String, String, String)] = []
+            if let r = o["raw"] as? String, let out = o["output"] as? String { pairs.append((id, r, out)) }
+            for (i, c) in ((o["chunks"] as? [[String: String]]) ?? []).enumerated() {
+                if let r = c["raw"], let out = c["output"] { pairs.append(("\(id)#\(i + 1)", r, out)) }
+            }
+            for (pid, raw, out) in pairs {
+                n += 1
+                for f in HardChecks.run(raw: raw, output: out, dictionaryTerms: terms) { kinds[f.kind.rawValue, default: 0] += 1 }
+                if CleanupPipeline.rejection(raw: raw, output: out) != nil { refused.append(pid) }
+            }
+        }
+        print("hard-check: \(n) texts, \(refused.count) the app would refuse; "
+              + kinds.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", "))
+        if args.flags.contains("ids") { refused.forEach { print($0) } }
 
     case "import-corpus":
         // Every kept dictation becomes a scored item; what Murmur heard and inserted live are saved

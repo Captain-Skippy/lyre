@@ -24,7 +24,7 @@ struct CleanupRow: Codable {
 
 enum BenchCleanup {
     static func resultsURL(set: EvalSet, cleaner: String, asr: String) -> URL {
-        set.dir.appendingPathComponent("results/cleanup-\(cleaner)-\(asr)-\(CleanupPrompt.version).jsonl")
+        set.dir.appendingPathComponent("results/cleanup-\(cleaner.replacingOccurrences(of: "/", with: "_"))-\(asr)-\(CleanupPrompt.version).jsonl")
     }
 
     static func load(set: EvalSet, cleaner: String, asr: String) -> [String: CleanupRow] {
@@ -46,11 +46,40 @@ enum BenchCleanup {
     /// The raw text each item's cleanup starts from: Wispr's recognizer, or one of ours.
     static func rawInputs(set: EvalSet, items: [EvalItem], asr: String) -> [String: String] {
         if asr == "wispr" { return Dictionary(uniqueKeysWithValues: items.compactMap { i in i.wisprASR.map { (i.id, $0) } }) }
-        let rows = BenchASR.loadResults(set: set, stack: asr)
-        return rows.mapValues(\.text)
+        let rows = BenchASR.loadResults(set: set, stack: asr).mapValues(\.text)
+        if !rows.isEmpty { return rows }
+        // Stacks saved only through cleanups (e2e runs): the transcript each cleanup started from.
+        let dir = set.dir.appendingPathComponent("results")
+        var out: [String: String] = [:]
+        for f in ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).sorted()
+        where f.hasPrefix("cleanup-") && f.hasSuffix("-\(asr)-\(CleanupPrompt.version).jsonl") {
+            guard let d = try? Data(contentsOf: dir.appendingPathComponent(f)) else { continue }
+            for l in d.split(separator: 0x0A) {
+                if let r = try? JSONDecoder().decode(CleanupRow.self, from: Data(l)), out[r.id] == nil { out[r.id] = r.raw }
+            }
+        }
+        return out
     }
 
-    static func run(cleanerName: String, asr: String, set: EvalSet, items: [EvalItem]) async throws -> [CleanupRow] {
+    /// Sentences as the recognizer's pause segments roughly end, for the chunked mode.
+    static func sentences(_ raw: String) -> [String] {
+        let r = try! NSRegularExpression(pattern: #"\S.*?(?:[.?!](?=\s|$)|$)"#, options: [.dotMatchesLineSeparators])
+        let ns = raw as NSString
+        return r.matches(in: raw, range: NSRange(location: 0, length: ns.length)).map { ns.substring(with: $0.range) }
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
+    /// `chunkWords` > 0 cleans each transcript as the app does a long dictation (`ChunkedCleanup`), its
+    /// sentences standing in for pause segments; latency is what is left at release (the last chunk).
+    /// Where a run's results are saved: the transcripts' name, plus "-chunksimN" for the chunked mode
+    /// and any `tag`, so a bench never overwrites the results of another kind of run (e2e saves
+    /// "-chunkN" from live audio).
+    static func savedName(asr: String, chunkWords: Int, tag: String?) -> String {
+        asr + (chunkWords > 0 ? "-chunksim\(chunkWords)" : "") + (tag.map { "-" + $0 } ?? "")
+    }
+
+    static func run(cleanerName: String, asr: String, set: EvalSet, items: [EvalItem], chunkWords: Int = 0,
+                    tag: String? = nil) async throws -> [CleanupRow] {
         let cleaner = try CleanerStacks.make(cleanerName)
         let (dict, snippets) = DictionaryFile.load()
         if let m = cleaner as? MLXCleaner { m.setDictionary(dict.biasingTerms) }
@@ -67,8 +96,21 @@ enum BenchCleanup {
             let req = CleanupRequest(raw: raw, style: style, appName: appName(item.app),
                                      screenTerms: Array((item.screenTerms ?? []).prefix(30)))
             let first = Box()
-            let s = monotonicNanos()
-            let result = try await pipeline.run(req, cleaner: cleaner) { first.mark() }
+            var s = monotonicNanos()
+            let result: CleanupPipeline.Result
+            if chunkWords > 0 {
+                var config = ChunkedCleanup.Config()
+                config.minWords = chunkWords
+                config.maxWords = 3 * chunkWords
+                let chunker = ChunkedCleanup(pipeline: pipeline, cleaner: cleaner, config: config) { req }
+                let parts = sentences(raw)
+                for p in parts.dropLast() { await chunker.add(p) }
+                await chunker.settle()
+                s = monotonicNanos()
+                result = await chunker.finish(parts: parts) { first.mark() }
+            } else {
+                result = try await pipeline.run(req, cleaner: cleaner) { first.mark() }
+            }
             let total = Double(monotonicNanos() - s) / 1e6
             let ttft = first.at.map { Double($0 - s) / 1e6 } ?? total
             // Stats from a second, identical call would double the cost; the MLX cleaner
@@ -85,9 +127,9 @@ enum BenchCleanup {
                                    acceptedDraft: result.usedModel ? stats?.acceptedDraftTokens : nil, failures: failures))
             if (n + 1) % 25 == 0 { log("\(cleanerName): \(n + 1)/\(items.count)") }
         }
-        let url = resultsURL(set: set, cleaner: cleanerName, asr: asr)
+        let url = resultsURL(set: set, cleaner: cleanerName, asr: savedName(asr: asr, chunkWords: chunkWords, tag: tag))
         try MurmurPaths.ensurePrivate(url.deletingLastPathComponent())
-        var merged = load(set: set, cleaner: cleanerName, asr: asr)
+        var merged = load(set: set, cleaner: cleanerName, asr: savedName(asr: asr, chunkWords: chunkWords, tag: tag))
         for r in rows { merged[r.id] = r }
         var out = Data()
         for r in merged.values.sorted(by: { $0.id < $1.id }) { out.append(try JSONEncoder().encode(r)); out.append(0x0A) }

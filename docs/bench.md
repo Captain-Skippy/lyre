@@ -198,3 +198,63 @@ voters, which flatters the tuned model there; the hand references on `scripted` 
 (4.71% to 3.70%). Sets are small: differences under about 0.3 points on `murmur` are noise. The vote
 row with the tuned primary is the word vote over saved results (`asr-vote`), not a live run.
 *The vote's tail is from the `e2e` run above (real-time audio); the single-model tails are `bench-asr`'s.
+
+## Where cleanup fails, and a hosted model for comparison (2026-12-02)
+
+781 of the author's dictations from two weeks of history (raw transcript and pasted text), each graded
+by Claude for problems in the pasted text. Short dictations are mostly fine: 62% of those up to 40
+words need no edit, and most of the rest need a comma. Long ones are where it breaks: 21% of 41 to 120
+words and 4% of over 120 words come out clean. Share of all dictations with each problem: punctuation
+or run-ons 22%, false starts and restarts left in 14%, a misheard word the context made obvious 12%,
+fillers left in 11%, capitalization 8%, dropped content 7%, meaning changed 6%, the raw transcript
+pasted because the model's output failed a hard check 4%, a self-correction not applied 2%. Misheard
+words nothing could fix from the text alone (the recognizer's fault): 5%.
+
+How much better cleanup can get without changing the recognizer, graded against the ceiling as above
+(same transcripts; `long` cleaned in one call). Claude Haiku 4.5 ran with Murmur's full prompt through
+the Claude Code CLI, as a reference point only: Murmur stays on the Mac.
+
+| Cleaner | `murmur` (78) | `wispr` held-out (129) | `scripted` (40) | `long` (24): at reference / errors |
+| --- | --- | --- | --- | --- |
+| v7, shipped (`long` in chunks of 40 words) | 54.2% | 47.5% | 72.5% | 16.7% / 78 |
+| Qwen3-8B prompted, local | 48.7% | | | |
+| Claude Haiku 4.5, hosted | 69.2% | 59.7% | 80.0% | 29.2% / 36 |
+
+The hosted model's gain is in what the 4B misses: disfluency errors on `wispr` 33 to 12 and on `long`
+20 to 3, punctuation on `long` 14 to 3. A bigger prompted local model is not the answer: Qwen3-8B
+leaves more fillers than v7 (disfluency 23 against 9) and is slower (cleanup p50 532 ms, p95 1554 ms
+on an M5 MacBook Air, against v7's 392 / 1062 ms). Its API time through the CLI was 1.7 s p50 for 41 to
+120 words, too slow to wait for anyway. So the next step is v8 below: the same 4B, taught the long,
+disfluent dictations it fails on. Grader, reference and the hosted candidate are all Claude here, which
+flatters the hosted row; `scripted`'s hand references are independent.
+
+## Cleanup v8: Murmur's own dictations, labeled by Claude (2026-12-02)
+
+v8 is the v7 recipe (Qwen3-4B-Instruct-2507 4-bit, LoRA rank 16, same data and settings) plus 2,157
+cases from 1,650 of Murmur's own kept dictations outside every eval set: the transcript as Murmur
+heard it, in the app and style it was dictated into, with a target Claude Opus 5.5 wrote
+(`train/label_corpus.py`), and for 215 long ones the chunk-shaped pieces `ChunkedCleanup` cleans. The
+labeling prompt was set by a pilot: on `scripted`, used only to check the labeler (never trained),
+its targets reached 82.5% at the hand-written text, and fixing fused stutters, split terms and stray
+fragments took their WER against it from 3.4% to 2.4%. 19 of 2,176 targets failed the app's own hard
+checks and were left out. Trained 400 iterations (validation loss 0.189 at 200, 0.193 at 400, 0.228 at
+600); 400 graded best of the checkpoints tried.
+
+Graded against the ceiling (Claude Opus 5.5) as above, on the recognizer vote's transcripts; `long`
+cleaned whole, and in chunks of 40 words with sentences standing in for pause segments
+(`bench-cleanup --chunk-words 40`):
+
+| Set | v7: at reference / grader errors | v8: at reference / grader errors | Errors that moved most (v7 to v8) |
+| --- | --- | --- | --- |
+| `murmur` (78 to 83) | 54.2% / 54 | 60.3% / 35 | dropped 9 to 4, disfluency 9 to 5, punctuation 16 to 10 |
+| `wispr` held-out (130 to 139) | 47.5% / 122 | 51.5% / 88 | disfluency 33 to 22, punctuation 22 to 11, misheard 31 to 24 |
+| `scripted` (40) | 72.5% / 12 | 72.5% / 15 | dropped 0 to 3, punctuation 3 to 0 |
+| `long` (24), chunks of 40 | 16.7% / 64 | 8.3% / 59 | disfluency 14 to 10, punctuation 13 to 7 |
+| `long` (24), whole | 20.8% / 65 | 12.5% / 72 | dropped 7 to 12, added 4 to 8 |
+
+v8 makes fewer errors where the user dictates most (short and medium dictations; long ones in
+chunks, the app's mode). On whole long transcripts it drops more, which is why the app should keep
+cleaning them in chunks. At-reference shares on `long` are 2 to 5 items of 24, within the grader's
+noise. Hard-check fallbacks: `wispr` 3 (v7 6), `scripted` 1 (1), `murmur` 0 (1). Same model size, same
+speed: cleanup p50 430 ms, p95 990 ms on an M5 MacBook Air (v7 384 / 1021 ms in the same run). The
+checkpoint at 200 iterations was worse on `long` (70 errors in chunks).

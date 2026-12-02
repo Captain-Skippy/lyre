@@ -122,15 +122,22 @@ public struct CleanupPipeline: Sendable {
         var fellBack: String?
         var rejected: String?
         if case .dictation = req.mode {
-            let failures = HardChecks.run(raw: req.raw, output: out).filter { [.answered, .added, .dropped, .numbers].contains($0.kind) }
-            if out.isEmpty || !failures.isEmpty {
-                fellBack = out.isEmpty ? "empty output" : failures.map(\.description).joined(separator: "; ")
+            if let why = Self.rejection(raw: req.raw, output: out) {
+                fellBack = why
                 rejected = out
                 out = Self.tidy(req.raw, style: req.style)
             }
         }
         out = Snippets.expand(out, used: marked.used)
         return Result(text: dictionary.applyReplacements(to: out).text, usedModel: true, fellBack: fellBack, rejected: rejected)
+    }
+
+    /// Why a dictation's cleanup must not be pasted (empty, answered, added, dropped, numbers
+    /// changed), or nil when it passes. Training targets are held to the same rule.
+    public static func rejection(raw: String, output: String) -> String? {
+        if output.isEmpty { return "empty output" }
+        let failures = HardChecks.run(raw: raw, output: output).filter { [.answered, .added, .dropped, .numbers].contains($0.kind) }
+        return failures.isEmpty ? nil : failures.map(\.description).joined(separator: "; ")
     }
 
     /// Minimal formatting without a model: trim, capitalize the first letter, and in casual

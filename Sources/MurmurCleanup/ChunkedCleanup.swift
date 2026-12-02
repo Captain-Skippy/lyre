@@ -65,6 +65,9 @@ public actor ChunkedCleanup {
         }
     }
 
+    /// Waits until every chunk started so far is cleaned (the bench: what is left at key release).
+    public func settle() async { _ = await chain?.value }
+
     /// All segment transcripts of the dictation, early ones first and the tail last. Cleans
     /// whatever no chunk has taken and returns the whole cleaned text.
     public func finish(parts: [String], onFirstToken: @escaping @Sendable () -> Void = {}) async -> CleanupPipeline.Result {
