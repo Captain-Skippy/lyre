@@ -46,7 +46,7 @@ struct HUDView: View {
         case .recording(_, true, _): HUDColor.rewrite
         case .recording(_, _, true): HUDColor.control
         case .processing: HUDColor.processing
-        default: .white
+        default: Theme.ivory
         }
     }
 
@@ -69,7 +69,7 @@ struct HUDView: View {
                 LockMark(tint: HUDColor.control).transition(.opacity)
             }
             if case .message(let s) = model.phase {
-                Text(s).font(.system(size: 12, weight: .medium)).foregroundStyle(.white)
+                Text(s).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.ivory)
                     .lineLimit(1).truncationMode(.tail)
                     .frame(maxWidth: HUDController.size.width - 3 * Space.xl)
                     .padding(.horizontal, Space.xs)
@@ -78,24 +78,22 @@ struct HUDView: View {
         }
         .padding(.horizontal, Space.m)
         .frame(height: HUDController.pillHeight)
-        .background {
-            Capsule().fill(Color(white: 0.08).opacity(0.88))
-            Capsule().fill(LinearGradient(colors: [.white.opacity(0.08), .clear], startPoint: .top, endPoint: .center))
-        }
-        .overlay(Capsule().strokeBorder(.white.opacity(0.14), lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.28), radius: 12, y: 4)
+        // Flat black with an ivory hairline, like the window: it has to hold over any page.
+        .background(Capsule().fill(Color.black.opacity(0.94)))
+        .overlay(Capsule().strokeBorder(Theme.ivory.opacity(0.18), lineWidth: 1))
+        .shadow(color: .black.opacity(0.35), radius: 14, y: 5)
         .fixedSize()
     }
 }
 
 enum HUDColor {
-    static let recording = Color(red: 1.0, green: 0.27, blue: 0.23)
-    /// The icon's caret: Rewrite (command mode) is the warm state.
-    static let rewrite = Color(red: 1.0, green: 0.69, blue: 0.31)
+    static let recording = Theme.danger
+    /// Rewrite (command mode) is the warm state.
+    static let rewrite = Theme.amber
     /// Voice control: a cool state, so it never reads as dictation about to type.
     static let control = Color(red: 0.42, green: 0.74, blue: 1.0)
     /// The text is being written: the same bars, dimmed, so it never reads as another mode.
-    static let processing = Color.white.opacity(0.55)
+    static let processing = Theme.ivory.opacity(0.5)
 }
 
 /// The pulsing dot while holding; the same slot shows a lock once hands-free, so the pill
@@ -164,7 +162,8 @@ private struct LevelBars: View {
             let t = ctx.date.timeIntervalSinceReferenceDate
             HStack(alignment: .center, spacing: 2.5) {
                 ForEach(0..<levels.count, id: \.self) { i in
-                    Capsule().fill(tint.opacity(0.95))
+                    // Square-ended, like the strings of the mark.
+                    RoundedRectangle(cornerRadius: 0.75).fill(tint.opacity(0.95))
                         .frame(width: 3, height: 4 + height(i, t) * 16)
                 }
             }

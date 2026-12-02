@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var settingsWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ note: Notification) {
+        NSApp.appearance = NSAppearance(named: .darkAqua) // the app is always dark (Theme)
         if controller.settings.menuBarIcon { showMenuBarIcon() }
         controller.onStatusChange = { [weak self] in self?.updateIcon() }
 
@@ -55,7 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func showMenuBarIcon() {
         let it = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        it.button?.image = NSImage(systemSymbolName: "waveform", accessibilityDescription: "Murmur")
+        it.button?.image = MarkImage.menuBar(ready: controller.ready && controller.tap.installed)
         let menu = NSMenu()
         menu.delegate = self
         it.menu = menu
@@ -71,7 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func updateIcon() {
         writeStatus()
         let ok = controller.ready && controller.tap.installed
-        item?.button?.image = NSImage(systemSymbolName: ok ? "waveform" : "waveform.slash", accessibilityDescription: "Murmur")
+        item?.button?.image = MarkImage.menuBar(ready: ok)
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -163,6 +164,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             w.titlebarAppearsTransparent = true
             w.titleVisibility = .hidden
             w.isMovableByWindowBackground = true
+            w.backgroundColor = .black
             w.contentView = NSHostingView(rootView: MainView(m: model))
             w.isReleasedWhenClosed = false
             w.center()

@@ -49,7 +49,8 @@ cp "$BIN/MurmurApp" "$APP/Contents/MacOS/Murmur"
 cp "$BIN/murmur" "$APP/Contents/MacOS/murmur-cli"  # case-insensitive disk: not "murmur"
 for b in "$BIN"/*.bundle; do cp -R "$b" "$APP/Contents/Resources/"; done
 cp eval/script.json "$APP/Contents/Resources/script.json"
-cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"  # drawn by scripts/make-icon.swift
+cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"  # built by scripts/make-icon.swift
+cp Resources/Mark.png Resources/MarkSmall.png "$APP/Contents/Resources/"  # the mark, for the window and the menu bar
 
 VERSION="0.1.$(git rev-list --count HEAD)"
 COMMIT=$(git describe --always --dirty --abbrev=12)
