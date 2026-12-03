@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Transcribe a set of clips with strong recognizers on a CUDA GPU, saved the way `murmur bench-asr`
-saves a recognizer's results (results/asr-NAME.jsonl), so `murmur ceiling transcripts` can vote with
+"""Transcribe a set of clips with strong recognizers on a CUDA GPU, saved the way `lyre bench-asr`
+saves a recognizer's results (results/asr-NAME.jsonl), so `lyre ceiling transcripts` can vote with
 them and `train/asr/targets.py` can build fine-tuning targets.
 
   voters.py --manifest items.jsonl --out results/ [--models whisper-large-v3,canary-qwen-2.5b,...]

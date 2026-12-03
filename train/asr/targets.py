@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fine-tuning targets for Parakeet: the ceiling transcript's words in Parakeet's own style.
 
-The ceiling (`murmur ceiling transcripts`) is the best transcript available without a person, but its
+The ceiling (`lyre ceiling transcripts`) is the best transcript available without a person, but its
 punctuation, casing and fillers follow whichever voter or judge wrote it. Training Parakeet on it
 directly would also retrain its style. So each target is the stock Parakeet transcript with only its
 word errors corrected: aligned word by word to the ceiling, a word both share keeps Parakeet's form

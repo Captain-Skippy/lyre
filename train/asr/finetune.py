@@ -111,7 +111,7 @@ def load_batch(rows, ids, tokenizer, device):
 
 
 def offline_only(model):
-    """Train the full-context (offline) mode only: the mode Murmur decodes with."""
+    """Train the full-context (offline) mode only: the mode Lyre decodes with."""
     enc = model.encoder
     full = None
     for c in getattr(enc, "att_context_size_all", None) or []:

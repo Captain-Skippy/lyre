@@ -1,8 +1,8 @@
-# Local speech recognition for Murmur: research (2026-09-30)
+# Local speech recognition for Lyre: research (2026-09-30)
 
 Question: which on-device recognizer, on an M5 Pro under macOS 27, gets closest
 to Wispr Flow on the author's own speech, inside a release-to-text budget of 500 ms p50.
-This file is the desk research. The choice is made by `murmur bench` on the author's
+This file is the desk research. The choice is made by `lyre bench` on the author's
 recordings, not by the ranks below. Numbers are the sources' own; refs at the end.
 
 ## Comparison
@@ -50,7 +50,7 @@ weights yet [14]. OpenAI has released no open recognizer since Whisper turbo [27
 Push-to-talk hands the recognizer the whole clip at release, and Parakeet decodes
 30 s in roughly 0.15-0.25 s on the ANE [20]. So an offline model with better
 accuracy beats a true-streaming model that trades accuracy for early partials
-(Nemotron's AMI goes from 8.84 batch to 18.29 at 80 ms chunks [7]). Murmur runs
+(Nemotron's AMI goes from 8.84 batch to 18.29 at 80 ms chunks [7]). Lyre runs
 each offline model on pause-bounded segments while the user speaks, so release only
 decodes the tail since the last pause; the bench compares that with a whole-clip
 decode on release.

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """LoRA fine-tune of a cleanup model on a CUDA GPU (12 GB is enough for a 9B model in 4-bit), on the
-same chat-format data train/train.sh trains on (`murmur export-training` writes it). For a larger
+same chat-format data train/train.sh trains on (`lyre export-training` writes it). For a larger
 teacher than the Mac trains comfortably, and for a student distilled from it (generate.py).
 
   sft.py --model Qwen/Qwen3.5-9B --data DIR (train.jsonl, valid.jsonl) --out RUN [--epochs 2]

@@ -1,10 +1,11 @@
-# Murmur
+# Lyre
 
 Private dictation for macOS. Hold **Fn**, talk, let go: clean, punctuated text is pasted wherever your
 cursor is. Speech recognition and cleanup both run on your Mac. There is no account, no server and no
-cloud fallback, and your audio never leaves the machine.
+cloud fallback, and your audio never leaves the machine. It was called Murmur until December 2026;
+Lyre moves that version's data over the first time it runs.
 
-I built Murmur to replace Wispr Flow for my own daily use. On my Mac it pastes text a median of
+I built Lyre to replace Wispr Flow for my own daily use. On my Mac it pastes text a median of
 260 ms after I let go of the key, against Wispr's 511 ms on the same clips ([bench](docs/bench.md)).
 
 ## What it does
@@ -26,9 +27,9 @@ I built Murmur to replace Wispr Flow for my own daily use. On my Mac it pastes t
   words or changes numbers, and pastes the plain transcript instead.
 - **Your words, spelled your way.**
   - Add names and jargon to a personal dictionary, with the ways the recognizer mishears them.
-  - Murmur notices when you fix a word right after it pastes and offers to learn it.
+  - Lyre notices when you fix a word right after it pastes and offers to learn it.
   - Snippets expand a spoken phrase ("my email") into text.
-- **Pastes anywhere.** Murmur pastes through the clipboard with Cmd+V, then restores what you had
+- **Pastes anywhere.** Lyre pastes through the clipboard with Cmd+V, then restores what you had
   copied. Never inside password fields.
 
 ## Requirements
@@ -39,24 +40,24 @@ I built Murmur to replace Wispr Flow for my own daily use. On my Mac it pastes t
 
 ## Download
 
-Get `Murmur-VERSION.zip` from [Releases](https://github.com/Captain-Skippy/murmur/releases), unzip it, drag
-Murmur to Applications and open it. It's signed and notarized by Apple, so it opens without a warning.
+Get `Lyre-VERSION.zip` from [Releases](https://github.com/Captain-Skippy/lyre/releases), unzip it, drag
+Lyre to Applications and open it. It's signed and notarized by Apple, so it opens without a warning.
 
 ## Build and install
 
 ```sh
-git clone https://github.com/Captain-Skippy/murmur.git
-cd murmur
-scripts/build-app.sh            # builds and signs build/Murmur.app
-cp -R build/Murmur.app /Applications/
-open /Applications/Murmur.app
+git clone https://github.com/Captain-Skippy/lyre.git
+cd lyre
+scripts/build-app.sh            # builds and signs build/Lyre.app
+cp -R build/Lyre.app /Applications/
+open /Applications/Lyre.app
 ```
 
 `build-app.sh` signs with your Apple Development certificate if you have one. Otherwise it signs ad
 hoc, and macOS will ask for the permissions again after each rebuild. With a Developer ID
-(`MURMUR_SIGN_IDENTITY`), `scripts/notarize.sh PROFILE` notarizes the build and zips it for download.
+(`LYRE_SIGN_IDENTITY`), `scripts/notarize.sh PROFILE` notarizes the build and zips it for download.
 
-On first launch Murmur opens its window, adds itself to your login items (turn that off in Settings)
+On first launch Lyre opens its window, adds itself to your login items (turn that off in Settings)
 and asks for three permissions. Grant each one; System Settings asks for your password:
 
 - **Microphone**, to hear you.
@@ -65,7 +66,7 @@ and asks for three permissions. Grant each one; System Settings asks for your pa
 - **Input Monitoring**, to see the Fn key.
 
 A banner in the window names any permission still missing. The models (about 3 GB) download the first
-time Murmur starts; the window says "Ready" when they're loaded. After that it works offline.
+time Lyre starts; the window says "Ready" when they're loaded. After that it works offline.
 
 Make Fn do nothing on its own: System Settings → Keyboard → "Press 🌐 key to" → **Do Nothing**.
 
@@ -79,18 +80,18 @@ Make Fn do nothing on its own: System Settings → Keyboard → "Press 🌐 key 
   shift T", "click Sign In", "type see you soon", "scroll down", "quit Spotify". Chain them with "and
   then", or double-tap the key and keep talking: each command runs at the pause after it, while you
   say the next. The indicator shows what it did.
-- **Open Murmur again** (Spotlight or double-click) to show its window. It has no Dock icon. The window
+- **Open Lyre again** (Spotlight or double-click) to show its window. It has no Dock icon. The window
   has three tabs:
   - **Home:** recent dictations, with Copy and Insert.
   - **Dictionary:** words and snippets.
   - **Settings:** microphone, sounds, open at login, Quit.
 
-Settings that have no switch in the window live in `~/Library/Application Support/Murmur/settings.json`.
-Restart Murmur after editing it:
+Settings that have no switch in the window live in `~/Library/Application Support/Lyre/settings.json`.
+Restart Lyre after editing it:
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `recognizer` | `parakeet-unified` | Speech model; `murmur-cli stacks` lists them all. `parakeet-unified+vote` adds two voters for a little more accuracy and memory. |
+| `recognizer` | `parakeet-unified` | Speech model; `lyre-cli stacks` lists them all. `parakeet-unified+vote` adds two voters for a little more accuracy and memory. |
 | `cleaner` | `qwen3-4b+lookup` | Cleanup model. `qwen3-1.7b+lookup` is lighter (1 GB) but weaker. `none` pastes the recognizer's text with fillers removed and your dictionary applied; self-corrections and spoken commands ("new paragraph") need a model. |
 | `insertionOverrides` | `{}` | Per-app method, by bundle id: `paste`, `accessibility` or `keystrokes`. |
 | `menuBarIcon` | `false` | Show a menu bar icon. |
@@ -100,14 +101,14 @@ Restart Murmur after editing it:
 
 ## Privacy
 
-Everything Murmur keeps is in `~/Library/Application Support/Murmur`, readable only by you:
+Everything Lyre keeps is in `~/Library/Application Support/Lyre`, readable only by you:
 
 - **Settings and dictionary:** `settings.json`, `dictionary.json`.
 - **`history/`:** recent dictations as text, kept 7 days.
 - **`corpus/`:** each dictation's audio and text, kept 90 days, so you can measure and fine-tune
-  Murmur on your own voice.
+  Lyre on your own voice.
 
-`~/Library/Logs/Murmur/timings.jsonl` records how long each stage took, never what you said. Murmur
+`~/Library/Logs/Lyre/timings.jsonl` records how long each stage took, never what you said. Lyre
 connects to the internet only to download models from Hugging Face.
 
 Voice control runs on the Mac too: your words never leave it. What it can do is a short fixed list
@@ -120,23 +121,23 @@ their timings, not their words.
 The cleanup model I use every day is Qwen3-4B fine-tuned on my own dictation history, which isn't
 shared. You can train your own the same way, on your Mac:
 
-- **`murmur-cli`** (inside the app at `Contents/MacOS/murmur-cli`) benchmarks recognizers and cleaners
+- **`lyre-cli`** (inside the app at `Contents/MacOS/lyre-cli`) benchmarks recognizers and cleaners
   on your own recordings.
-- **`murmur-cli dictate FILE.wav`** (or `--text "um so..."`) prints what Murmur would paste, using
+- **`lyre-cli dictate FILE.wav`** (or `--text "um so..."`) prints what Lyre would paste, using
   your settings; add `--cleaner NAME` to try another cleanup model before switching to it.
-- **`murmur-cli import-wispr`** brings in your Wispr Flow history and dictionary, if you used it.
+- **`lyre-cli import-wispr`** brings in your Wispr Flow history and dictionary, if you used it.
 - **`train/train.sh`** fine-tunes a cleanup model with LoRA. Results land in
-  `Application Support/Murmur/models/` and appear as `tuned-NAME` cleaners.
-- **`train/label_corpus.py`** has Claude write targets for Murmur's own kept dictations (text only, through
+  `Application Support/Lyre/models/` and appear as `tuned-NAME` cleaners.
+- **`train/label_corpus.py`** has Claude write targets for Lyre's own kept dictations (text only, through
   the Claude Code CLI, never the eval sets), so a model learns the recognizer it runs behind;
-  `CORPUS=corpus-labels.jsonl train/train.sh` adds them. `murmur-cli hard-check --in FILE` shows how
+  `CORPUS=corpus-labels.jsonl train/train.sh` adds them. `lyre-cli hard-check --in FILE` shows how
   many targets the app itself would refuse to paste.
 
 [docs/bench.md](docs/bench.md) has the measurements behind every default, and `docs/` has the research.
 
 ## When something is wrong
 
-- **Nothing happens on Fn:** open Murmur. A banner names any missing permission.
+- **Nothing happens on Fn:** open Lyre. A banner names any missing permission.
 - **No audio:** set the microphone to Automatic in Settings.
 - **Text doesn't appear in one app:** use Copy or Insert in the window, or set an `insertionOverrides`
   entry for that app.

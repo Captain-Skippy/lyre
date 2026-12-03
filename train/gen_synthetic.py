@@ -1,11 +1,11 @@
 """Generate synthetic cleanup examples with Claude (text only, no private data).
-Usage: python3 gen_synthetic.py [--extra]  -> synthetic.jsonl in Murmur's private train folder (review it by
+Usage: python3 gen_synthetic.py [--extra]  -> synthetic.jsonl in Lyre's private train folder (review it by
 eye: `claude -p` reads your own Claude Code settings and memory, which can leak into the examples).
 --extra appends the second round."""
 import concurrent.futures, json, subprocess, pathlib
 
 HERE = pathlib.Path(__file__).parent
-PRIVATE = pathlib.Path.home() / "Library/Application Support/Murmur"
+PRIVATE = pathlib.Path.home() / "Library/Application Support/Lyre"
 OUT = PRIVATE / "train/synthetic.jsonl"
 SPEC = (HERE / "synth-spec.md").read_text()
 import sys

@@ -1,22 +1,22 @@
 #!/bin/zsh
 # Fine-tune a cleanup model on this Mac from your Wispr Flow history (eval items held out) plus
-# synthetic examples (train/gen_synthetic.py writes them to the private train folder), then fuse it into ~/Library/Application Support/Murmur/models/tuned-NAME.
+# synthetic examples (train/gen_synthetic.py writes them to the private train folder), then fuse it into ~/Library/Application Support/Lyre/models/tuned-NAME.
 # Data, adapters and weights stay private on this Mac. Usage: train/train.sh CONFIG.yaml NAME
 # RELABEL names the target files under train/, first match wins (default: relabel.jsonl).
 # CHUNKS names a chunk-target file under train/ (train/chunks.py) to add chunk-shaped cases.
 # DATA names the data folder under train/ (default data), so one run's data never replaces another's.
-# CORPUS names a label file under train/ (train/label_corpus.py): Murmur's own dictations, with chunks.
+# CORPUS names a label file under train/ (train/label_corpus.py): Lyre's own dictations, with chunks.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 CONFIG=$1; NAME=$2
-T="$HOME/Library/Application Support/Murmur/train"
-M="$HOME/Library/Application Support/Murmur/models"
+T="$HOME/Library/Application Support/Lyre/train"
+M="$HOME/Library/Application Support/Lyre/models"
 mkdir -p "$T/runs" "$M"; chmod 700 "$T" "$M"
 [[ -x "$T/.venv/bin/python" ]] || { uv venv -q --python 3.12 "$T/.venv"; uv pip install -q --python "$T/.venv/bin/python" mlx-lm; }
 EXTRA=(); [[ -n "${CHUNKS:-}" ]] && EXTRA=(--chunks "$CHUNKS")
 [[ -n "${CORPUS:-}" ]] && EXTRA+=(--corpus-labels "$CORPUS")
 DATA=${DATA:-data}
-.build/release/murmur export-training --synthetic "$T/synthetic.jsonl" --synthetic-weight 2 --relabel-file "${RELABEL:-relabel.jsonl}" --data-dir "$DATA" "${EXTRA[@]}"
+.build/release/lyre export-training --synthetic "$T/synthetic.jsonl" --synthetic-weight 2 --relabel-file "${RELABEL:-relabel.jsonl}" --data-dir "$DATA" "${EXTRA[@]}"
 sed -e "s|^adapter_path:.*|adapter_path: runs/$NAME-adapter|" -e "s|^data:.*|data: $DATA|" "$CONFIG" > "$T/runs/$NAME.yaml"
 (cd "$T" && .venv/bin/python -m mlx_lm lora -c "runs/$NAME.yaml" 2>&1 | tee "runs/$NAME.log")
 # Fuse the checkpoint with the lowest validation loss, from the local snapshot (offline).

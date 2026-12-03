@@ -2,7 +2,7 @@
 
 Question: which instruct model turns a raw transcript (80-150 words) into clean
 text on the M5 Pro inside the latency budget, without answering or obeying the
-content. Chosen by `murmur bench`, not by these numbers. Refs at the end.
+content. Chosen by `lyre bench`, not by these numbers. Refs at the end.
 
 ## The constraint is decode speed
 
@@ -22,7 +22,7 @@ Decode is not: 100-150 output tokens at the measured M5 Pro rates [1] take
 | Gemma 4 26B-A4B | 87 | 806 to 2,247 | 1.38 s |
 
 Wispr does its cleanup in under 200 ms on cloud GPUs [2]. Ways to close the gap
-locally, in the order Murmur tries them:
+locally, in the order Lyre tries them:
 
 1. Prompt-lookup speculation: cleanup output is mostly a copy of the input, so
    draft tokens from the transcript and verify several per forward pass. A
@@ -46,7 +46,7 @@ locally, in the order Murmur tries them:
 
 Runtime: mlx-swift-lm 3.31.4 (2026-06-30) has speculative decoding with a draft
 model and Gemma 4 MTP, prefill pipelining and `KVCache.copy()` [6]; no prompt-
-lookup drafting in Swift, so Murmur implements it. llama.cpp trails MLX on this
+lookup drafting in Swift, so Lyre implements it. llama.cpp trails MLX on this
 chip in both prefill and decode [1].
 
 Cloud comparison (text only, if no local model holds the bar): Groq gpt-oss-20b

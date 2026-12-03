@@ -1,5 +1,5 @@
 #!/usr/bin/env swift
-// Builds Murmur's app icon: the lyre mark in ivory on a near-black tile, at every iconset size,
+// Builds Lyre's app icon: the lyre mark in ivory on a near-black tile, at every iconset size,
 // packed with iconutil. The mark is Resources/Mark.png (a lyre whose strings are level bars);
 // 16 and 32 px use Resources/MarkSmall.png, the same lyre with three heavier strings.
 // Usage: swift scripts/make-icon.swift [out.icns]   (default Resources/AppIcon.icns)

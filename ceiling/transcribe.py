@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """Transcribe an eval set with one transcribe.cpp model (Metal) and save the text as a bench
-recognizer result (results/asr-NAME.jsonl), so `murmur ceiling` can use it as a voter.
+recognizer result (results/asr-NAME.jsonl), so `lyre ceiling` can use it as a voter.
 
   ceiling/transcribe.py --set wispr --name whisper-large-v3 --gguf PATH [--max-seconds 60]
 
-The binary and models live outside the repo, in ~/Library/Caches/murmur-ceiling
+The binary and models live outside the repo, in ~/Library/Caches/lyre-ceiling
 (ceiling/setup.sh). Only items without a saved result are transcribed."""
 import argparse, json, os, subprocess, sys, tempfile, time
 from pathlib import Path
 
-CACHE = Path.home() / "Library/Caches/murmur-ceiling"
-EVAL = Path.home() / "Library/Application Support/Murmur/eval"
+CACHE = Path.home() / "Library/Caches/lyre-ceiling"
+EVAL = Path.home() / "Library/Application Support/Lyre/eval"
 CLI = CACHE / "transcribe.cpp/build/bin/transcribe-cli"
 
 

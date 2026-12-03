@@ -1,8 +1,8 @@
 #!/bin/zsh
 # Build transcribe.cpp (Metal) and fetch the ceiling's extra recognizers into
-# ~/Library/Caches/murmur-ceiling (about 15 GB; delete the folder to remove).
+# ~/Library/Caches/lyre-ceiling (about 15 GB; delete the folder to remove).
 set -euo pipefail
-CACHE=~/Library/Caches/murmur-ceiling
+CACHE=~/Library/Caches/lyre-ceiling
 COMMIT=d0b949b
 mkdir -p $CACHE/models
 cd $CACHE

@@ -4,11 +4,11 @@ way the chunker splits it (a chunk closes at the first sentence end past 40 to 8
 120); Claude writes each chunk's cleaned text, consistent with the transcript's training target
 but using only that chunk's words. Text only (no audio) goes to Anthropic through the Claude
 Code CLI; eval items are never included (the export already excludes them). Output stays
-private: ~/Library/Application Support/Murmur/train/chunks.jsonl, keyed like relabel.jsonl.
-Run after an export (train.sh, or `murmur export-training`). Usage: python3 train/chunks.py [--limit N]"""
+private: ~/Library/Application Support/Lyre/train/chunks.jsonl, keyed like relabel.jsonl.
+Run after an export (train.sh, or `lyre export-training`). Usage: python3 train/chunks.py [--limit N]"""
 import concurrent.futures, hashlib, json, pathlib, random, re, subprocess, sys
 
-T = pathlib.Path.home() / "Library/Application Support/Murmur/train"
+T = pathlib.Path.home() / "Library/Application Support/Lyre/train"
 OUT = T / "chunks.jsonl"
 RULES = (pathlib.Path(__file__).parent / "synth-spec.md").read_text().split("The formatter rules")[1]
 MIN_WORDS, MAX_WORDS = 60, 120

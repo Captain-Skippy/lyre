@@ -1,9 +1,9 @@
 #!/bin/zsh
-# Convert a Parakeet Unified .nemo (stock or fine-tuned) to the Core ML bundles Murmur loads
+# Convert a Parakeet Unified .nemo (stock or fine-tuned) to the Core ML bundles Lyre loads
 # (offline 15 s encoder, int8; decoder; single-step joint; vocab.json), using FluidAudio's own
 # conversion pipeline (mobius) at a pinned commit. Runs on a Mac (coremlcompiler). Usage:
 #   train/asr/coreml.sh MODEL.nemo OUT_DIR
-# Then copy OUT_DIR to ~/Library/Application Support/Murmur/models/NAME and bench it as
+# Then copy OUT_DIR to ~/Library/Application Support/Lyre/models/NAME and bench it as
 # recognizer "parakeet-unified@NAME" (or "parakeet-unified@NAME+vote").
 set -euo pipefail
 NEMO=${1:A}; OUT=${2:A}

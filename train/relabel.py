@@ -1,11 +1,11 @@
 """Better training targets: Claude cleans each training transcript, with Wispr's output shown
 as a reference to keep or improve. Text only (no audio) goes to Anthropic through the Claude
 Code CLI; eval items are never included (the export already excludes them). Output stays
-private: ~/Library/Application Support/Murmur/train/relabel.jsonl, keyed by the raw text.
+private: ~/Library/Application Support/Lyre/train/relabel.jsonl, keyed by the raw text.
 Usage: python3 train/relabel.py [--limit N]"""
 import concurrent.futures, hashlib, json, pathlib, re, subprocess, sys
 
-T = pathlib.Path.home() / "Library/Application Support/Murmur/train"
+T = pathlib.Path.home() / "Library/Application Support/Lyre/train"
 OUT = T / "relabel.jsonl"
 RULES = (pathlib.Path(__file__).parent / "synth-spec.md").read_text().split("The formatter rules")[1]
 

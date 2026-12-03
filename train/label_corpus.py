@@ -1,10 +1,10 @@
-"""Training targets for Murmur's own kept dictations (corpus/), written by Claude.
+"""Training targets for Lyre's own kept dictations (corpus/), written by Claude.
 
-The shipped cleaner was trained on Wispr Flow pairs; this labels what Murmur itself heard, in
+The shipped cleaner was trained on Wispr Flow pairs; this labels what Lyre itself heard, in
 the apps and lengths the user actually dictates, so the next cleaner learns the recognizer it runs
 behind. Each transcript gets a whole target and, past 60 words, chunk-shaped pieces split as
 `ChunkedCleanup` splits them (train/chunks.py's rule), each piece's target consistent with the
-whole. Every eval set's items are skipped (murmur, long, scripted, Wispr's test split), so held-out
+whole. Every eval set's items are skipped (lyre, long, scripted, Wispr's test split), so held-out
 dictations never reach training. Text only, no audio, goes to Anthropic through the Claude Code CLI.
 Output stays private: SUPPORT/train/corpus-labels.jsonl, one object per dictation, appended, so a
 stopped run resumes.
@@ -66,7 +66,7 @@ Reply with only a JSON array, one object per case in the given order:
 
 def load_cases(support, min_words):
     held = set()
-    for s in ("murmur", "long", "scripted", "wispr"):
+    for s in ("lyre", "long", "scripted", "wispr"):
         m = support / "eval" / s / "manifest.jsonl"
         if not m.exists():
             continue
@@ -130,7 +130,7 @@ def run(batch, model, system):
 
 def main():
     a = argparse.ArgumentParser()
-    a.add_argument("--support", default=str(pathlib.Path.home() / "Library/Application Support/Murmur"))
+    a.add_argument("--support", default=str(pathlib.Path.home() / "Library/Application Support/Lyre"))
     a.add_argument("--model", default="opus")
     a.add_argument("--limit", type=int)
     a.add_argument("--parallel", type=int, default=3)
