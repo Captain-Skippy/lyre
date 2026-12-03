@@ -138,6 +138,7 @@ final class AppModel: ObservableObject {
     }
 
     func setLaunchAtLogin(_ on: Bool) {
+        UserDefaults.standard.set(on, forKey: "launchAtLogin")  // the choice; main.swift keeps macOS to it
         if on { try? SMAppService.mainApp.register() } else { try? SMAppService.mainApp.unregister() }
         launchAtLogin = SMAppService.mainApp.status == .enabled
     }

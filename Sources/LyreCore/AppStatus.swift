@@ -13,12 +13,14 @@ public struct AppStatus: Codable, Sendable, Equatable {
     public var accessibility: Bool
     public var inputMonitoring: Bool
     public var tapInstalled: Bool
+    /// Whether macOS will open the app at login.
+    public var launchAtLogin: Bool
     /// When the warm mic closes; nil while it is closed.
     public var micOpenUntil: Date?
 
     public init(updated: Date = Date(), pid: Int32, version: String, status: String, ready: Bool, recognizer: String,
                 cleaner: String, microphone: Bool, accessibility: Bool, inputMonitoring: Bool, tapInstalled: Bool,
-                micOpenUntil: Date? = nil) {
+                launchAtLogin: Bool = false, micOpenUntil: Date? = nil) {
         self.updated = updated
         self.pid = pid
         self.version = version
@@ -30,6 +32,7 @@ public struct AppStatus: Codable, Sendable, Equatable {
         self.accessibility = accessibility
         self.inputMonitoring = inputMonitoring
         self.tapInstalled = tapInstalled
+        self.launchAtLogin = launchAtLogin
         self.micOpenUntil = micOpenUntil
     }
 

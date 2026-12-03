@@ -19,10 +19,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         controller.onStatusChange = { [weak self] in self?.updateIcon() }
 
         requestPermissions()
-        // A dictation app starts with the Mac: register once; it can be turned off in Settings.
-        if !UserDefaults.standard.bool(forKey: "loginItemConfigured") {
+        // A dictation app starts with the Mac unless that is turned off in Settings. Asked at every
+        // launch, not once: macOS can lose the login item when the app is replaced by one at another
+        // path, as the rename from Murmur did. One macOS itself holds for approval is left alone.
+        let login = SMAppService.mainApp.status
+        if UserDefaults.standard.object(forKey: "launchAtLogin") as? Bool ?? true, login == .notRegistered || login == .notFound {
             try? SMAppService.mainApp.register()
-            UserDefaults.standard.set(true, forKey: "loginItemConfigured")
         }
         if permissionState().contains(where: { !$0.1 }) { openSettings() }
         Task { await controller.loadModels() }
@@ -128,7 +130,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                   status: controller.status, ready: controller.ready, recognizer: controller.settings.recognizer,
                   cleaner: controller.settings.cleaner, microphone: p["Microphone"] ?? false,
                   accessibility: p["Accessibility"] ?? false, inputMonitoring: p["Input Monitoring"] ?? false,
-                  tapInstalled: controller.tap.installed, micOpenUntil: controller.micOpenUntil).write()
+                  tapInstalled: controller.tap.installed, launchAtLogin: SMAppService.mainApp.status == .enabled,
+                  micOpenUntil: controller.micOpenUntil).write()
     }
 
     func permissionState() -> [(String, Bool)] {
