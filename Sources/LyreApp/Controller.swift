@@ -34,6 +34,7 @@ final class DictationController {
     private var feedTask: Task<Void, Never>?
     private var focusTask: Task<FocusSnapshot, Never>?
     private var timings: DictationTimings?
+    private var cleanupMetrics: CleanupMetrics?
     private var chunker: ChunkedCleanup?
     private var handsFree = false
     /// Dictations recorded and still being recognized, cleaned or inserted.
@@ -196,9 +197,13 @@ final class DictationController {
             return
         }
         var t = DictationTimings(recognizer: recognizer.name, cleaner: cleaner.name)
+        t.appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        t.appCommit = Bundle.main.object(forInfoDictionaryKey: "LyreCommit") as? String
         t.hotkeyMode = "hold"
         t.mark(.keyDown, at: keyDown)
         timings = t
+        let metrics = CleanupMetrics()
+        cleanupMetrics = metrics
         role = r
         handsFree = false
         let s: SegmentedSession
@@ -256,7 +261,7 @@ final class DictationController {
             var config = ChunkedCleanup.Config()
             config.minWords = settings.cleanupChunkWords
             config.maxWords = 3 * settings.cleanupChunkWords
-            let c = ChunkedCleanup(pipeline: pipeline, cleaner: cleaner, config: config) {
+            let c = ChunkedCleanup(pipeline: pipeline, cleaner: cleaner, config: config, metrics: metrics) {
                 Self.request(raw: "", focus: await focus.value, styleOverrides: overrides)
             }
             chunker = c
@@ -291,11 +296,12 @@ final class DictationController {
         if let chunker { Task { await chunker.cancel() } }
         chunker = nil
         timings = nil
+        cleanupMetrics = nil
         if processing > 0 { hud.show(.processing) } else { hud.hide() }
     }
 
     private func stop(keyUpMs: Double?) {
-        guard let r = role, let session, var t = timings else { return }
+        guard let r = role, let session, var t = timings, let metrics = cleanupMetrics else { return }
         t.mark(.keyUp, at: keyUpMs.map { UInt64($0 * 1e6) } ?? monotonicNanos())
         capture.stop()
         feed?.finish()
@@ -307,6 +313,7 @@ final class DictationController {
         let focusTask = self.focusTask
         let chunker = self.chunker
         self.chunker = nil
+        self.cleanupMetrics = nil
         let previous = lastProcessing
         let sink = audioSink
         if r == .control {
@@ -365,7 +372,7 @@ final class DictationController {
                 }
                 return
             }
-            await finish(raw: raw, parts: parts, chunker: chunker, role: r, focus: focus, timings: t,
+            await finish(raw: raw, parts: parts, chunker: chunker, role: r, focus: focus, timings: t, metrics: metrics,
                          samples: await session.audio(), after: previous)
         }
     }
@@ -378,10 +385,11 @@ final class DictationController {
     }
 
     private func finish(raw: String, parts: [String], chunker: ChunkedCleanup?, role r: HotkeyTap.Role, focus: FocusSnapshot,
-                        timings: DictationTimings, samples: [Float], after previous: Task<Void, Never>?) async {
+                        timings: DictationTimings, metrics: CleanupMetrics, samples: [Float], after previous: Task<Void, Never>?) async {
         var t = timings
         guard self.timings?.id == t.id else {
             if let chunker { await chunker.cancel() }
+            metrics.apply(to: &t)
             t.note = "superseded"
             timingLog.append(t)
             processingDone()
@@ -396,35 +404,32 @@ final class DictationController {
         let style = AppStyle.resolve(bundleID: focus.bundleID, url: focus.url, overrides: settings.styleOverrides)
         let req = CleanupRequest(raw: raw, mode: mode, style: style, appName: focus.appName,
                                  textBefore: String(focus.textBefore.suffix(400)), screenTerms: focus.contextTerms)
-        let firstToken = FirstTokenMark()
         let pipeline = self.pipeline, cleaner = self.cleaner
-        let clean: @Sendable () async -> (CleanupPipeline.Result, Int?) = {
+        let clean: @Sendable () async -> CleanupPipeline.Result = {
             if let chunker {
-                let result = await chunker.finish(parts: parts) { firstToken.mark() }
-                let n = await chunker.chunksStarted
-                return (result, n > 0 ? n : nil)
+                return await chunker.finish(parts: parts) { metrics.markFirstToken() }
             }
             do {
-                return (try await pipeline.run(req, cleaner: cleaner) { firstToken.mark() }, nil)
+                return try await pipeline.run(req, cleaner: cleaner, metrics: metrics) { metrics.markFirstToken() }
             } catch {
-                return (.init(text: CleanupPipeline.tidy(raw, style: style), usedModel: false, fellBack: "\(error)"), nil)
+                return .init(text: CleanupPipeline.tidy(raw, style: style), usedModel: false, fellBack: "\(error)")
             }
         }
-        let cleaned: (CleanupPipeline.Result, Int?)
-        if case .dictation = mode, !(cleaner is PassthroughCleaner), let keyUp = t.stamps[.keyUp] {
-            let decision = await CleanupDeadline.run(before: keyUp + CleanupDeadline.releaseBudgetNanos,
-                                                     fallback: { (pipeline.deterministic(req), nil) }, cleanup: clean)
-            cleaned = decision.result
+        let deadline = mode == .dictation && !(cleaner is PassthroughCleaner)
+            ? t.stamps[.keyUp].map { $0 + CleanupDeadline.releaseBudgetNanos } : nil
+        let result: CleanupPipeline.Result
+        if let deadline {
+            let decision = await CleanupDeadline.run(before: deadline,
+                                                     fallback: { pipeline.deterministic(req) }, cleanup: clean)
+            result = decision.result
             t.cleanupDeadlineFallback = decision.fellBack
             if decision.fellBack, let chunker { Task { await chunker.cancel() } }
         } else {
-            cleaned = await clean()
+            result = await clean()
             if case .dictation = mode { t.cleanupDeadlineFallback = false }
         }
-        let (result, chunkCount) = cleaned
-        t.cleanupChunks = chunkCount
-        if let ft = firstToken.at { t.mark(.cleanupFirstToken, at: ft) }
         t.mark(.cleanupDone)
+        metrics.apply(to: &t, cutoff: t.cleanupDeadlineFallback == true ? deadline : nil)
         if !result.usedModel { t.note = "fast path" }
         if result.fellBack != nil { t.note = result.usedModel ? "fell back: hard check" : "fell back: cleanup error" }
         if t.cleanupDeadlineFallback == true { t.note = "cleanup deadline" }
@@ -667,18 +672,6 @@ final class DictationController {
 /// Segments a control recording ran early; touched on the main actor only.
 final class SegmentCounter: @unchecked Sendable {
     var count = 0
-}
-
-/// Thread-safe one-shot timestamp for the first cleanup token.
-final class FirstTokenMark: @unchecked Sendable {
-    private let lock = NSLock()
-    private var timestamp: UInt64?
-    var at: UInt64? { lock.withLock { timestamp } }
-    func mark() {
-        lock.withLock {
-            if timestamp == nil { timestamp = monotonicNanos() }
-        }
-    }
 }
 
 extension HotkeyStateMachine.Event {

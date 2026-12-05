@@ -36,6 +36,14 @@ public protocol Cleaner: AnyObject, Sendable {
     func load() async throws
     /// Clean one transcript. `onFirstToken` fires once when output starts.
     func clean(_ req: CleanupRequest, onFirstToken: @escaping @Sendable () -> Void) async throws -> String
+    func clean(_ req: CleanupRequest, metrics: CleanupMetrics?, onFirstToken: @escaping @Sendable () -> Void) async throws -> String
+}
+
+extension Cleaner {
+    public func clean(_ req: CleanupRequest, metrics: CleanupMetrics?,
+                      onFirstToken: @escaping @Sendable () -> Void) async throws -> String {
+        try await clean(req, onFirstToken: onFirstToken)
+    }
 }
 
 /// No model: the recognizer's own punctuation and casing, plus the deterministic steps.
@@ -97,7 +105,7 @@ public struct CleanupPipeline: Sendable {
         return true
     }
 
-    public func run(_ req: CleanupRequest, cleaner: any Cleaner,
+    public func run(_ req: CleanupRequest, cleaner: any Cleaner, metrics: CleanupMetrics? = nil,
                     onFirstToken: @escaping @Sendable () -> Void) async throws -> Result {
         try Task.checkCancellation()
         var req = prepare(req)
@@ -113,7 +121,7 @@ public struct CleanupPipeline: Sendable {
             return deterministic(req, markedSnippets: marked.used)
         }
 
-        var out = try await cleaner.clean(req, onFirstToken: onFirstToken)
+        var out = try await cleaner.clean(req, metrics: metrics, onFirstToken: onFirstToken)
         out = out.trimmingCharacters(in: .whitespacesAndNewlines)
         var fellBack: String?
         var rejected: String?

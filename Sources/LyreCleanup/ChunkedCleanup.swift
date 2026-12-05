@@ -19,6 +19,7 @@ public actor ChunkedCleanup {
     private let pipeline: CleanupPipeline
     private let cleaner: any Cleaner
     private let config: Config
+    private let metrics: CleanupMetrics?
     /// The request every chunk starts from (style, app, text before the cursor, screen terms).
     private let context: @Sendable () async -> CleanupRequest
     private var pending: [String] = []
@@ -28,11 +29,12 @@ public actor ChunkedCleanup {
     /// Chunks cleaned separately; 0 when the dictation was cleaned in one call.
     public private(set) var chunksStarted = 0
 
-    public init(pipeline: CleanupPipeline, cleaner: any Cleaner, config: Config = Config(),
+    public init(pipeline: CleanupPipeline, cleaner: any Cleaner, config: Config = Config(), metrics: CleanupMetrics? = nil,
                 context: @escaping @Sendable () async -> CleanupRequest) {
         self.pipeline = pipeline
         self.cleaner = cleaner
         self.config = config
+        self.metrics = metrics
         self.context = context
     }
 
@@ -54,8 +56,9 @@ public actor ChunkedCleanup {
 
     private func enqueue(_ raw: String) {
         chunksStarted += 1
+        metrics?.chunkStarted()
         let previous = chain
-        let pipeline = pipeline, cleaner = cleaner, context = context
+        let pipeline = pipeline, cleaner = cleaner, context = context, metrics = metrics
         chain = Task {
             var done = await withTaskCancellationHandler {
                 await previous?.value ?? []
@@ -67,7 +70,7 @@ public actor ChunkedCleanup {
             req.raw = raw
             // Earlier chunks are not shown: the model copies them into its output.
             if !done.isEmpty { req.textBefore = "" }
-            done.append(await Self.clean(req, pipeline: pipeline, cleaner: cleaner))
+            done.append(await Self.clean(req, pipeline: pipeline, cleaner: cleaner, metrics: metrics))
             return done
         }
     }
@@ -89,16 +92,19 @@ public actor ChunkedCleanup {
         guard let chain else {
             var req = await context()
             req.raw = rest
-            return await Self.clean(req, pipeline: pipeline, cleaner: cleaner, onFirstToken: onFirstToken)
+            return await Self.clean(req, pipeline: pipeline, cleaner: cleaner, metrics: metrics, onFirstToken: onFirstToken)
         }
+        let wait = metrics?.begin(.chunkWait)
         var done = await chain.value
+        metrics?.end(wait)
         if !rest.isEmpty && !Task.isCancelled && !cancelled {
             var req = await context()
             req.raw = rest
             // Earlier chunks are not shown: the model copies them into its output.
             req.textBefore = ""
             chunksStarted += 1
-            done.append(await Self.clean(req, pipeline: pipeline, cleaner: cleaner, onFirstToken: onFirstToken))
+            metrics?.chunkStarted()
+            done.append(await Self.clean(req, pipeline: pipeline, cleaner: cleaner, metrics: metrics, onFirstToken: onFirstToken))
         } else if !Task.isCancelled && !cancelled {
             onFirstToken()
         }
@@ -108,9 +114,9 @@ public actor ChunkedCleanup {
                      rejected: nil)
     }
 
-    private static func clean(_ req: CleanupRequest, pipeline: CleanupPipeline, cleaner: any Cleaner,
+    private static func clean(_ req: CleanupRequest, pipeline: CleanupPipeline, cleaner: any Cleaner, metrics: CleanupMetrics?,
                               onFirstToken: @escaping @Sendable () -> Void = {}) async -> CleanupPipeline.Result {
-        do { return try await pipeline.run(req, cleaner: cleaner, onFirstToken: onFirstToken) } catch {
+        do { return try await pipeline.run(req, cleaner: cleaner, metrics: metrics, onFirstToken: onFirstToken) } catch {
             if !Task.isCancelled { onFirstToken() }
             return .init(text: CleanupPipeline.tidy(req.raw, style: req.style), usedModel: false, fellBack: "\(error)")
         }

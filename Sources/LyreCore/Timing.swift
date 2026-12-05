@@ -18,6 +18,8 @@ public struct DictationTimings: Codable, Sendable, Equatable {
     public var stamps: [Stage: UInt64]
     public var audioSeconds: Double
     public var app: String?
+    public var appVersion: String?
+    public var appCommit: String?
     /// Kind of microphone recorded from ("headset", "builtIn"), never its name.
     public var mic: String?
     /// The mic was already on (within the warm window) at the key down.
@@ -28,6 +30,10 @@ public struct DictationTimings: Codable, Sendable, Equatable {
     public var cleanupChunks: Int?
     /// The release deadline selected deterministic formatting.
     public var cleanupDeadlineFallback: Bool?
+    public var cleanupChunkWaitMs: Double?
+    public var cleanupQueueWaitMs: Double?
+    public var cleanupPrefillMs: Double?
+    public var cleanupDecodeMs: Double?
     public var recognizer: String
     public var cleaner: String
     /// Set when the cleanup LLM was skipped (fast path) or when a dictation was cancelled.
@@ -129,12 +135,18 @@ public struct TimingRecord: Codable, Sendable {
     public var id: UUID
     public var at: Date
     public var app: String?
+    public var appVersion: String?
+    public var appCommit: String?
     public var mic: String?
     public var micWarm: Bool?
     /// Hold or hands-free; absent in logs from older builds.
     public var hotkeyMode: String?
     public var cleanupChunks: Int?
     public var cleanupDeadlineFallback: Bool?
+    public var cleanupChunkWaitMs: Double?
+    public var cleanupQueueWaitMs: Double?
+    public var cleanupPrefillMs: Double?
+    public var cleanupDecodeMs: Double?
     public var recognizer: String
     public var cleaner: String
     public var audioSeconds: Double
@@ -152,11 +164,17 @@ public struct TimingRecord: Codable, Sendable {
         id = t.id
         at = t.wallStart
         app = t.app
+        appVersion = t.appVersion
+        appCommit = t.appCommit
         mic = t.mic
         micWarm = t.micWarm
         hotkeyMode = t.hotkeyMode
         cleanupChunks = t.cleanupChunks
         cleanupDeadlineFallback = t.cleanupDeadlineFallback
+        cleanupChunkWaitMs = t.cleanupChunkWaitMs
+        cleanupQueueWaitMs = t.cleanupQueueWaitMs
+        cleanupPrefillMs = t.cleanupPrefillMs
+        cleanupDecodeMs = t.cleanupDecodeMs
         recognizer = t.recognizer
         cleaner = t.cleaner
         audioSeconds = t.audioSeconds

@@ -67,24 +67,34 @@ public final class MLXCleaner: Cleaner, @unchecked Sendable {
     }
 
     public func clean(_ req: CleanupRequest, onFirstToken: @escaping @Sendable () -> Void) async throws -> String {
-        let (text, stats) = try await cleanWithStats(req, onFirstToken: onFirstToken)
+        try await clean(req, metrics: nil, onFirstToken: onFirstToken)
+    }
+
+    public func clean(_ req: CleanupRequest, metrics: CleanupMetrics?,
+                      onFirstToken: @escaping @Sendable () -> Void) async throws -> String {
+        let (text, stats) = try await cleanWithStats(req, metrics: metrics, onFirstToken: onFirstToken)
         statsLock.withLock { self.stats = stats }
         return text
     }
 
-    public func cleanWithStats(_ req: CleanupRequest, onFirstToken: @escaping @Sendable () -> Void) async throws -> (String, Stats) {
+    public func cleanWithStats(_ req: CleanupRequest, metrics: CleanupMetrics? = nil,
+                               onFirstToken: @escaping @Sendable () -> Void) async throws -> (String, Stats) {
         let terms = req.dictionary.isEmpty ? dictionary : req.dictionary
+        let system: String, user: String, lookupSource: String
         switch req.mode {
         case .dictation:
-            let (out, stats) = try await engine.run(system: systemPrompt(terms), user: CleanupPrompt.user(req),
-                                                    lookupSource: req.raw, speculate: speculate, onFirst: onFirstToken)
-            return (CleanupPrompt.clean(output: out), stats)
+            system = systemPrompt(terms)
+            user = CleanupPrompt.user(req)
+            lookupSource = req.raw
         case .command(let selection):
-            let (out, stats) = try await engine.run(system: CleanupPrompt.commandSystem,
-                                                    user: CleanupPrompt.commandUser(selection: selection, instruction: req.raw, style: req.style),
-                                                    lookupSource: selection, speculate: speculate, onFirst: onFirstToken)
-            return (CleanupPrompt.clean(output: out), stats)
+            system = CleanupPrompt.commandSystem
+            user = CleanupPrompt.commandUser(selection: selection, instruction: req.raw, style: req.style)
+            lookupSource = selection
         }
+        let queued = metrics?.begin(.queueWait)
+        let (out, stats) = try await engine.run(system: system, user: user, lookupSource: lookupSource, speculate: speculate,
+                                                metrics: metrics, queued: queued, onFirst: onFirstToken)
+        return (CleanupPrompt.clean(output: out), stats)
     }
 
     /// Voice control's fallback: the model's raw answer (JSON) for one spoken command.
@@ -109,9 +119,14 @@ public final class MLXCleaner: Cleaner, @unchecked Sendable {
         }
 
         func run(system: String, user: String, lookupSource: String, speculate: Bool,
+                 metrics: CleanupMetrics? = nil, queued: Int? = nil,
                  onFirst: @escaping @Sendable () -> Void) throws -> (String, Stats) {
+            metrics?.end(queued)
             try Task.checkCancellation()
             guard let ctx else { throw CleanerError.failed("model not loaded") }
+            // Prefill includes prompt preparation and the GPU synchronization for the first token.
+            var prefill = metrics?.begin(.prefill)
+            defer { metrics?.end(prefill) }
             let model = ctx.model
             let tok = ctx.tokenizer
             let messages: [[String: any Sendable]] = [["role": "system", "content": system], ["role": "user", "content": user]]
@@ -136,7 +151,11 @@ public final class MLXCleaner: Cleaner, @unchecked Sendable {
             var logits = model(MLXArray(rest.map { Int32($0) })[.newAxis, 0...], cache: cache)
             cached += rest
             var next = argMax(logits[0, -1, 0...], axis: -1).item(Int.self)
+            metrics?.end(prefill)
+            prefill = nil
             onFirst()
+            let decode = metrics?.begin(.decode)
+            defer { metrics?.end(decode) }
 
             // Keep the system-prompt cache for next time; generation below extends it and is
             // trimmed back at the start of the next call.
