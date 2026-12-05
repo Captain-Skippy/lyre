@@ -34,6 +34,7 @@ let package = Package(
         ]),
         .executableTarget(name: "lyre", dependencies: ["LyreCore", "LyreASR", "LyreCleanup"]),
         .executableTarget(name: "LyreApp", dependencies: ["LyreCore", "LyreASR", "LyreCleanup"]),
+        .testTarget(name: "LyreAppTests", dependencies: ["LyreApp", "LyreCleanup", "LyreCore"]),
         .testTarget(name: "LyreCoreTests", dependencies: ["LyreCore"]),
         .testTarget(name: "LyreCleanupTests", dependencies: ["LyreCleanup", "LyreCore"]),
         .testTarget(name: "LyreASRTests", dependencies: ["LyreASR", "LyreCore"]),
