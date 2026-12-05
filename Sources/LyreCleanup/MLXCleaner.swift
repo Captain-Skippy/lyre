@@ -22,8 +22,10 @@ public final class MLXCleaner: Cleaner, @unchecked Sendable {
     }
     private let engine: Engine
     private var dictionary: [String] = []
-    /// Statistics of the most recent call (bench only; not thread-safe across callers).
-    public private(set) var lastStats: Stats?
+    private let statsLock = NSLock()
+    private var stats: Stats?
+    /// Statistics of the most recently completed call (bench only).
+    public var lastStats: Stats? { statsLock.withLock { stats } }
 
     public init(repo: String, speculate: Bool = true) {
         self.repo = repo
@@ -66,7 +68,7 @@ public final class MLXCleaner: Cleaner, @unchecked Sendable {
 
     public func clean(_ req: CleanupRequest, onFirstToken: @escaping @Sendable () -> Void) async throws -> String {
         let (text, stats) = try await cleanWithStats(req, onFirstToken: onFirstToken)
-        lastStats = stats
+        statsLock.withLock { self.stats = stats }
         return text
     }
 
@@ -108,6 +110,7 @@ public final class MLXCleaner: Cleaner, @unchecked Sendable {
 
         func run(system: String, user: String, lookupSource: String, speculate: Bool,
                  onFirst: @escaping @Sendable () -> Void) throws -> (String, Stats) {
+            try Task.checkCancellation()
             guard let ctx else { throw CleanerError.failed("model not loaded") }
             let model = ctx.model
             let tok = ctx.tokenizer
@@ -148,6 +151,7 @@ public final class MLXCleaner: Cleaner, @unchecked Sendable {
             var out: [Int] = []
 
             while out.count < maxOut {
+                try Task.checkCancellation()
                 if stop.contains(next) { break }
                 out.append(next)
                 let draft = (speculate && trimmable) ? Self.lookup(history: out, source: source, maxDraft: 10) : []

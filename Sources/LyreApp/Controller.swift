@@ -36,10 +36,11 @@ final class DictationController {
     private var timings: DictationTimings?
     private var chunker: ChunkedCleanup?
     private var handsFree = false
-    /// Dictations recorded and still being recognized, cleaned or inserted. A new one may start
-    /// meanwhile; insertions keep their order through `lastProcessing`.
+    /// Dictations recorded and still being recognized, cleaned or inserted.
     private var processing = 0
     private var lastProcessing: Task<Void, Never>?
+    /// A paste already sent to the target must finish before another uses the pasteboard.
+    private var lastInsertion: Task<Inserter.Outcome?, Never>?
     private let keyLog = Logger(subsystem: "com.cjhorning.murmur", category: "hotkey")
     /// Dictation key timing for the log (never content): last key down and last tap's key up.
     private var keyDownAt: Double?
@@ -287,6 +288,7 @@ final class DictationController {
         feed?.finish()
         role = nil
         session = nil
+        if let chunker { Task { await chunker.cancel() } }
         chunker = nil
         timings = nil
         if processing > 0 { hud.show(.processing) } else { hud.hide() }
@@ -337,7 +339,8 @@ final class DictationController {
             t.audioSeconds = Double(await session.sampleCount) / 16_000
             let parts: [String]
             do { parts = try await session.finishParts() } catch {
-                if role == nil { hud.flash("Recognition failed") }
+                if let chunker { await chunker.cancel() }
+                if timings?.id == t.id { hud.flash("Recognition failed") } else { processingDone() }
                 return
             }
             let raw = SegmentedSession.join(parts)
@@ -355,7 +358,11 @@ final class DictationController {
                     let corpus = self.corpus, samples = await session.audio()
                     Task.detached { try? corpus.save(record, samples: samples) }
                 }
-                if role == nil { hud.flash(t.audioSeconds < 0.2 ? "No audio from the microphone" : "Heard nothing: speak up a little") }
+                if timings?.id == t.id {
+                    hud.flash(t.audioSeconds < 0.2 ? "No audio from the microphone" : "Heard nothing: speak up a little")
+                } else {
+                    processingDone()
+                }
                 return
             }
             await finish(raw: raw, parts: parts, chunker: chunker, role: r, focus: focus, timings: t,
@@ -373,6 +380,13 @@ final class DictationController {
     private func finish(raw: String, parts: [String], chunker: ChunkedCleanup?, role r: HotkeyTap.Role, focus: FocusSnapshot,
                         timings: DictationTimings, samples: [Float], after previous: Task<Void, Never>?) async {
         var t = timings
+        guard self.timings?.id == t.id else {
+            if let chunker { await chunker.cancel() }
+            t.note = "superseded"
+            timingLog.append(t)
+            processingDone()
+            return
+        }
         let mode: CleanupRequest.Mode = r == .command ? .command(selection: focus.selectedText) : .dictation
         if case .command(let sel) = mode {
             // Without a model the "rewrite" would paste the instruction over the selection.
@@ -383,31 +397,59 @@ final class DictationController {
         let req = CleanupRequest(raw: raw, mode: mode, style: style, appName: focus.appName,
                                  textBefore: String(focus.textBefore.suffix(400)), screenTerms: focus.contextTerms)
         let firstToken = FirstTokenMark()
-        let result: CleanupPipeline.Result
-        if let chunker, case .dictation = mode {
-            result = await chunker.finish(parts: parts) { firstToken.mark() }
-            let n = await chunker.chunksStarted
-            if n > 0 { t.cleanupChunks = n }
-        } else {
+        let pipeline = self.pipeline, cleaner = self.cleaner
+        let clean: @Sendable () async -> (CleanupPipeline.Result, Int?) = {
+            if let chunker {
+                let result = await chunker.finish(parts: parts) { firstToken.mark() }
+                let n = await chunker.chunksStarted
+                return (result, n > 0 ? n : nil)
+            }
             do {
-                result = try await pipeline.run(req, cleaner: cleaner) { firstToken.mark() }
+                return (try await pipeline.run(req, cleaner: cleaner) { firstToken.mark() }, nil)
             } catch {
-                result = .init(text: CleanupPipeline.tidy(raw, style: style), usedModel: false, fellBack: "\(error)")
+                return (.init(text: CleanupPipeline.tidy(raw, style: style), usedModel: false, fellBack: "\(error)"), nil)
             }
         }
+        let cleaned: (CleanupPipeline.Result, Int?)
+        if case .dictation = mode, !(cleaner is PassthroughCleaner), let keyUp = t.stamps[.keyUp] {
+            let decision = await CleanupDeadline.run(before: keyUp + CleanupDeadline.releaseBudgetNanos,
+                                                     fallback: { (pipeline.deterministic(req), nil) }, cleanup: clean)
+            cleaned = decision.result
+            t.cleanupDeadlineFallback = decision.fellBack
+            if decision.fellBack, let chunker { Task { await chunker.cancel() } }
+        } else {
+            cleaned = await clean()
+            if case .dictation = mode { t.cleanupDeadlineFallback = false }
+        }
+        let (result, chunkCount) = cleaned
+        t.cleanupChunks = chunkCount
         if let ft = firstToken.at { t.mark(.cleanupFirstToken, at: ft) }
         t.mark(.cleanupDone)
         if !result.usedModel { t.note = "fast path" }
-        if let fb = result.fellBack { t.note = "fell back: " + (settings.debugLogging ? fb : "hard check") }
+        if result.fellBack != nil { t.note = result.usedModel ? "fell back: hard check" : "fell back: cleanup error" }
+        if t.cleanupDeadlineFallback == true { t.note = "cleanup deadline" }
 
         var text = result.text
         // Like Wispr: a trailing space so the next dictation continues the sentence.
         if case .dictation = mode, style != .terminal, !text.hasSuffix("\n") { text += " " }
-        // An earlier dictation still finishing inserts first.
-        await previous?.value
-        let outcome = await inserter.insert(text, into: focus, overrides: settings.insertionOverrides)
+        if case .command = mode { await previous?.value }
+        _ = await lastInsertion?.value
+        let id = t.id
+        let textToInsert = text
+        let insertion = Task { @MainActor in
+            guard self.timings?.id == id else { return nil as Inserter.Outcome? }
+            return await inserter.insert(textToInsert, into: focus, overrides: settings.insertionOverrides)
+        }
+        // Don't let an obsolete result replace a paste still in progress.
+        if self.timings?.id == id { lastInsertion = insertion }
+        guard let outcome = await insertion.value else {
+            t.note = "superseded"
+            timingLog.append(t)
+            processingDone()
+            return
+        }
         if let at = outcome.insertedAt { t.mark(.inserted, at: at) }
-        if !outcome.ok {
+        if !outcome.ok, self.timings?.id == id {
             // Leave the text on the clipboard to paste by hand.
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
@@ -630,10 +672,12 @@ final class SegmentCounter: @unchecked Sendable {
 /// Thread-safe one-shot timestamp for the first cleanup token.
 final class FirstTokenMark: @unchecked Sendable {
     private let lock = NSLock()
-    private(set) var at: UInt64?
+    private var timestamp: UInt64?
+    var at: UInt64? { lock.withLock { timestamp } }
     func mark() {
-        lock.lock(); defer { lock.unlock() }
-        if at == nil { at = monotonicNanos() }
+        lock.withLock {
+            if timestamp == nil { timestamp = monotonicNanos() }
+        }
     }
 }
 

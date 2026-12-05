@@ -99,22 +99,18 @@ public struct CleanupPipeline: Sendable {
 
     public func run(_ req: CleanupRequest, cleaner: any Cleaner,
                     onFirstToken: @escaping @Sendable () -> Void) async throws -> Result {
-        var req = req
-        if case .dictation = req.mode { req.raw = SpokenFormat.apply(req.raw, style: req.style) }
-        req.raw = dictionary.applyReplacements(to: req.raw).text
-        req.dictionary = dictionary.biasingTerms
-
-        if case .dictation = req.mode, let s = Snippets.wholeUtterance(req.raw, snippets: snippets) {
+        try Task.checkCancellation()
+        var req = prepare(req)
+        if let expansion = wholeSnippet(req) {
             onFirstToken()
-            return Result(text: s.expansion, usedModel: false)
+            return Result(text: expansion, usedModel: false)
         }
         let marked = Snippets.mark(req.raw, snippets: snippets)
         req.raw = marked.text
 
         if cleaner is PassthroughCleaner || (req.mode == .dictation && Self.isTriviallyClean(req.raw)) {
             onFirstToken()
-            let text = Snippets.expand(Self.tidy(req.raw, style: req.style), used: marked.used)
-            return Result(text: dictionary.applyReplacements(to: text).text, usedModel: false)
+            return deterministic(req, markedSnippets: marked.used)
         }
 
         var out = try await cleaner.clean(req, onFirstToken: onFirstToken)
@@ -130,6 +126,33 @@ public struct CleanupPipeline: Sendable {
         }
         out = Snippets.expand(out, used: marked.used)
         return Result(text: dictionary.applyReplacements(to: out).text, usedModel: true, fellBack: fellBack, rejected: rejected)
+    }
+
+    /// The same formatting, dictionary and snippets as the model-free path.
+    public func deterministic(_ req: CleanupRequest) -> Result {
+        var req = prepare(req)
+        if let expansion = wholeSnippet(req) { return Result(text: expansion, usedModel: false) }
+        let marked = Snippets.mark(req.raw, snippets: snippets)
+        req.raw = marked.text
+        return deterministic(req, markedSnippets: marked.used)
+    }
+
+    private func prepare(_ request: CleanupRequest) -> CleanupRequest {
+        var req = request
+        if case .dictation = req.mode { req.raw = SpokenFormat.apply(req.raw, style: req.style) }
+        req.raw = dictionary.applyReplacements(to: req.raw).text
+        req.dictionary = dictionary.biasingTerms
+        return req
+    }
+
+    private func wholeSnippet(_ req: CleanupRequest) -> String? {
+        guard case .dictation = req.mode else { return nil }
+        return Snippets.wholeUtterance(req.raw, snippets: snippets)?.expansion
+    }
+
+    private func deterministic(_ req: CleanupRequest, markedSnippets: [Snippet]) -> Result {
+        let text = Snippets.expand(Self.tidy(req.raw, style: req.style), used: markedSnippets)
+        return Result(text: dictionary.applyReplacements(to: text).text, usedModel: false)
     }
 
     /// Why a dictation's cleanup must not be pasted (empty, answered, added, dropped, numbers

@@ -26,6 +26,8 @@ public struct DictationTimings: Codable, Sendable, Equatable {
     public var hotkeyMode: String?
     /// Chunks a long dictation was cleaned in; absent when cleaned in one call.
     public var cleanupChunks: Int?
+    /// The release deadline selected deterministic formatting.
+    public var cleanupDeadlineFallback: Bool?
     public var recognizer: String
     public var cleaner: String
     /// Set when the cleanup LLM was skipped (fast path) or when a dictation was cancelled.
@@ -132,6 +134,7 @@ public struct TimingRecord: Codable, Sendable {
     /// Hold or hands-free; absent in logs from older builds.
     public var hotkeyMode: String?
     public var cleanupChunks: Int?
+    public var cleanupDeadlineFallback: Bool?
     public var recognizer: String
     public var cleaner: String
     public var audioSeconds: Double
@@ -153,6 +156,7 @@ public struct TimingRecord: Codable, Sendable {
         micWarm = t.micWarm
         hotkeyMode = t.hotkeyMode
         cleanupChunks = t.cleanupChunks
+        cleanupDeadlineFallback = t.cleanupDeadlineFallback
         recognizer = t.recognizer
         cleaner = t.cleaner
         audioSeconds = t.audioSeconds
