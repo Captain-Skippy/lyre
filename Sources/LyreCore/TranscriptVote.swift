@@ -40,6 +40,24 @@ public enum TranscriptVote {
         return out
     }
 
+    /// True when no outcome of the remaining `pending` voters (succeeding with any transcript,
+    /// failing, or timing out) can change `vote` from returning `primary`.
+    public static func isPrimaryDecided(primary: String, voters: [String], pending: Int) -> Bool {
+        precondition(pending >= 0)
+        let (maxTotal, overflow) = (1 + voters.count).addingReportingOverflow(pending)
+        if overflow { return false }
+        if maxTotal < 3 { return true }
+        let pivot = tokens(primary)
+        // With at least three transcripts, `vote` reconstructs the primary from tokenized displays,
+        // collapsing whitespace and dropping punctuation-only tokens. Only declare the primary
+        // decided when that reconstruction matches `primary` verbatim, so the two-transcript
+        // fallback and full vote cannot diverge.
+        guard pivot.map(\.display).joined(separator: " ") == primary else { return false }
+        let pivotKeys = pivot.map(\.key)
+        let agreeing = 1 + voters.reduce(0) { $0 + (tokens($1).map(\.key) == pivotKeys ? 1 : 0) }
+        return agreeing >= maxTotal - agreeing
+    }
+
     /// `transcripts[0]` is the primary recognizer. With fewer than three transcripts there is no
     /// majority to find, so the primary stands.
     public static func vote(_ transcripts: [String]) -> String {
